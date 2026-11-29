@@ -1,13 +1,23 @@
-﻿[build]
+# The Angular app lives in frontend/. Using it as the base directory lets the
+# Netlify Angular runtime find angular.json next to the publish folder, and
+# installs dependencies from frontend/package-lock.json.
+[build]
+  base = "frontend"
   command = "npm run build"
   publish = "dist/fleet-app/browser"
 
+[build.environment]
+  # Same Node version the GitHub Actions workflow builds with.
+  NODE_VERSION = "22"
+
+# The API runs on Render; proxy /api calls to it so the frontend can use relative URLs.
 [[redirects]]
   from = "/api/*"
   to = "https://garage-fleet-api-g7kw.onrender.com/api/:splat"
   status = 200
   force = true
 
+# Single-page app fallback for Angular client-side routing.
 [[redirects]]
   from = "/*"
   to = "/index.html"
