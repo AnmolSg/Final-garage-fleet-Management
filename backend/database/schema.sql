@@ -1,5 +1,5 @@
--- PostgreSQL Reference Schema for Fleet Service Planning & Garage Management
--- Portable DDL schema matching all Express backend models and business invariants
+
+-- PostgreSQL Schema for Fleet Service Planning & Garage Management
 
 CREATE TABLE IF NOT EXISTS garage_config (
   id VARCHAR(64) PRIMARY KEY,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS suppliers (
 CREATE TABLE IF NOT EXISTS inventory_items (
   id VARCHAR(64) PRIMARY KEY,
   part_name VARCHAR(160) NOT NULL,
-  sku VARCHAR(64) NOT NULL UNIQUE,
+  sku VARCHAR(64) NOT NULL,
   category VARCHAR(80) NOT NULL,
   description VARCHAR(400) NOT NULL DEFAULT '',
   unit VARCHAR(32) NOT NULL,
@@ -48,12 +48,15 @@ CREATE TABLE IF NOT EXISTS inventory_items (
 
 CREATE TABLE IF NOT EXISTS vehicles (
   id VARCHAR(64) PRIMARY KEY,
-  registration_number VARCHAR(40) NOT NULL UNIQUE,
+  registration_number VARCHAR(40) NOT NULL,
   manufacturer VARCHAR(80),
   model VARCHAR(100) NOT NULL,
   manufacturing_year INTEGER,
   equipment_group VARCHAR(80) NOT NULL,
-  category VARCHAR(32) NOT NULL CHECK (category IN ('box_truck', 'container_truck', 'dump_truck', 'concrete_mixer', 'flatbed_trailer', 'tanker_truck')),
+  category VARCHAR(32) NOT NULL CHECK (
+    category IN ('box_truck', 'container_truck', 'dump_truck',
+    'concrete_mixer', 'flatbed_trailer', 'tanker_truck')
+  ),
   category_label VARCHAR(60) NOT NULL,
   image_path VARCHAR(200) NOT NULL,
   odometer INTEGER NOT NULL DEFAULT 0 CHECK (odometer >= 0),
@@ -66,6 +69,7 @@ CREATE TABLE IF NOT EXISTS vehicles (
   customer_email VARCHAR(120),
   other_service_activities TEXT NOT NULL DEFAULT '-',
   notes TEXT DEFAULT '',
+  telemetry_location JSONB,
   maintenance_checklist JSONB NOT NULL DEFAULT '[]'::jsonb,
   repair_checklist JSONB NOT NULL DEFAULT '[]'::jsonb,
   service_history JSONB NOT NULL DEFAULT '[]'::jsonb
@@ -101,12 +105,20 @@ CREATE TABLE IF NOT EXISTS service_bookings (
   service_type VARCHAR(120) NOT NULL,
   service_activities TEXT NOT NULL,
   workshop_location VARCHAR(160) NOT NULL,
-  workflow_column VARCHAR(40) NOT NULL CHECK (workflow_column IN ('service_events_to_book', 'preliminary_bookings', 'confirmed_bookings', 'in_progress')),
-  calendar_status VARCHAR(24) NOT NULL CHECK (calendar_status IN ('delayed', 'due', 'preliminary', 'performed', 'confirmed', 'planned')),
+  workflow_column VARCHAR(40) NOT NULL CHECK (
+    workflow_column IN ('service_events_to_book', 'preliminary_bookings',
+    'confirmed_bookings', 'in_progress')
+  ),
+  calendar_status VARCHAR(24) NOT NULL CHECK (
+    calendar_status IN ('delayed', 'due', 'preliminary', 'performed', 'confirmed', 'planned')
+  ),
   date VARCHAR(20) NOT NULL,
   start_time VARCHAR(10) NOT NULL,
   end_time VARCHAR(10) NOT NULL,
-  badge_type VARCHAR(24) NOT NULL,
+  badge_type VARCHAR(24) NOT NULL CHECK (
+    badge_type IN ('delayed', 'due', 'major', 'pending',
+    'proposal', 'accepted', 'drop_off', 'pick_up')
+  ),
   badge_date_str VARCHAR(80) NOT NULL,
   is_priority BOOLEAN DEFAULT FALSE,
   notes TEXT DEFAULT '',
@@ -180,7 +192,10 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   part_name VARCHAR(160) NOT NULL,
   sku VARCHAR(64) NOT NULL,
   unit VARCHAR(32) NOT NULL,
-  transaction_type VARCHAR(32) NOT NULL CHECK (transaction_type IN ('stock_in', 'service_consumption', 'manual_adjustment', 'purchase_return', 'invoice_reversal')),
+  transaction_type VARCHAR(32) NOT NULL CHECK (
+    transaction_type IN ('stock_in', 'service_consumption', 'manual_adjustment',
+    'purchase_return', 'invoice_reversal')
+  ),
   previous_quantity NUMERIC(12, 2) NOT NULL,
   quantity_delta NUMERIC(12, 2) NOT NULL,
   updated_quantity NUMERIC(12, 2) NOT NULL CHECK (updated_quantity >= 0),
@@ -195,7 +210,9 @@ CREATE TABLE IF NOT EXISTS stock_movements (
 
 CREATE TABLE IF NOT EXISTS notifications (
   id VARCHAR(64) PRIMARY KEY,
-  type VARCHAR(24) NOT NULL CHECK (type IN ('proposal', 'confirmed', 'performed', 'delayed', 'repair', 'low_stock')),
+  type VARCHAR(24) NOT NULL CHECK (
+    type IN ('proposal', 'confirmed', 'performed', 'delayed', 'repair', 'low_stock')
+  ),
   title VARCHAR(120) NOT NULL,
   message VARCHAR(500) NOT NULL,
   workshop VARCHAR(160) NOT NULL,
@@ -206,7 +223,24 @@ CREATE TABLE IF NOT EXISTS notifications (
   dismissed BOOLEAN NOT NULL DEFAULT FALSE
 );
 
-CREATE INDEX IF NOT EXISTS idx_bookings_vehicle_date ON service_bookings(vehicle_id, date);
-CREATE INDEX IF NOT EXISTS idx_inventory_sku ON inventory_items(sku);
-CREATE INDEX IF NOT EXISTS idx_stock_movements_item ON stock_movements(inventory_item_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_invoices_repair_job ON invoices(repair_job_id);
+-- Case-insensitive uniqueness for identifiers.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_sku_lower
+  ON inventory_items (LOWER(sku));
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vehicles_registration_lower
+  ON vehicles (LOWER(registration_number));
+
+-- Useful lookup indexes.
+CREATE INDEX IF NOT EXISTS idx_bookings_vehicle_date
+  ON service_bookings(vehicle_id, date);
+
+CREATE INDEX IF NOT EXISTS idx_stock_movements_item
+  ON stock_movements(inventory_item_id, timestamp DESC);
+
+CREATE INDEX IF NOT EXISTS idx_invoices_repair_job
+  ON invoices(repair_job_id);
+
+-- Only one active invoice may exist for a booking.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_one_active_per_booking
+  ON invoices(repair_job_id)
+  WHERE status = 'active';
